@@ -1,7 +1,34 @@
 # rpo-suite
 
-Rendezvous and proximity operations: trajectory design, safe reinforcement learning, and
-payload inspection planning. A validated astrodynamics core with applications built on top.
+Rendezvous and proximity operations (RPO): trajectory design and validation for spacecraft
+flying close to another object. A validated astrodynamics core (`rpo-core`) with a trajectory
+design and campaign tool (`rpo-traj`) built on top.
+
+## What this demonstrates
+
+**The engineering problem.** Planning a close approach between two spacecraft means trusting
+a chain of numerical models: propagators, relative-motion approximations, targeting solvers,
+and uncertainty estimates. A model can be precise and still be wrong, and a plan can look
+cheap on fuel while operating outside the range where its model is valid. This repo is built
+around catching both.
+
+**Verification-first design (the same discipline as eval-driven engineering).**
+- Every model is measured against an independent oracle that did not produce it: analytic
+  solutions, conservation laws, limiting cases, and nonlinear dynamics. Tests never compare
+  code against its own past output.
+- Every trajectory method is scored under the same nonlinear dynamics, and flagged
+  `VALID` or `INVALID` against its own modelling assumptions, so a method is never
+  recommended just because it uses less fuel.
+- Constraints are enforced and reported honestly: the shipped baseline scenario violates its
+  own approach corridor, and the CLI reports it and exits 1 instead of hiding it.
+- Uncertainty is quantified with seeded Monte Carlo campaigns (1,000 dispersed runs) and
+  reported with confidence intervals.
+- Shared input validation (`rpo_core/_validate.py`) rejects bad inputs at module boundaries.
+
+**Verification gates in CI.** On every push, GitHub Actions runs on Python 3.11 and 3.12:
+`ruff` lint, `ruff format --check`, `mypy --strict`, the fast `pytest` suite with coverage,
+and a check that fails the build if any test was silently skipped. The latest run on `main`
+passed, and a clean local run gives 1,664 fast tests passing.
 
 > **This is educational simulation software, not flight software.** It is not verified to
 > DO-178C, NPR 7150.2 or ECSS. See [DISCLAIMER.md](DISCLAIMER.md).
@@ -23,7 +50,7 @@ Every model is measured against something that did not produce it.
 
 | Model | Its independent oracle | Measured agreement |
 |---|---|---|
-| Two-body propagator | analytic Kepler / Lagrange f–g | **8.4e-05 m** over 15.5 orbits |
+| Two-body propagator | analytic Kepler / Lagrange f-g | **8.4e-05 m** over 15.5 orbits |
 | Clohessy-Wiltshire | nonlinear differenced orbits | error law below |
 | Lambert solver | the validated propagator | **7.1e-04 m** propagate-back |
 | J2 secular rates | closed-form `Ω̇`, sun-sync inclination | **0.13 %** |
@@ -36,7 +63,7 @@ cases instead.
 ## Headline result: the CW error law, measured then derived
 
 Clohessy-Wiltshire is a linearisation. How wrong is it? Measured against nonlinear two-body
-motion with an exactly circular target — isolating linearisation error from eccentricity error:
+motion with an exactly circular target, isolating linearisation error from eccentricity error:
 
 ```
 err(one orbit) = 6π · ρ² / r
@@ -70,7 +97,7 @@ CW two-impulse                   2     6.168171      0.400      7.339e+01    6.9
 CW + nonlinear correction        2     6.176503      0.400      2.520e-04    5.158e-13   INVALID
 ```
 
-Terminal errors are evaluated under **nonlinear** dynamics for every method — scoring a model
+Terminal errors are evaluated under **nonlinear** dynamics for every method. Scoring a model
 under the model that produced it would flatter it.
 
 The `INVALID` flags are the point. At 10 km separation CW's own linearisation bound is 166 m
@@ -89,13 +116,13 @@ correction onto nonlinear dynamics, terminal miss for a half-period V-bar hop:
 | 1 km | 1.225e+00 m | 5.52e-07 m |
 | 10 km | 1.225e+02 m | 7.48e-04 m |
 
-The raw miss scales as ρ² to four figures — the same `6πρ²/r` law reappearing, unprompted, in a
+The raw miss scales as ρ² to four figures, the same `6πρ²/r` law reappearing, unprompted, in a
 different problem.
 
 ## What the baseline scenario actually shows
 
 The shipped scenario **violates its own approach corridor, deliberately.** A half-period
-two-impulse V-bar hop bulges radially by exactly `Δy/4` — 187.5 m here, reaching 20.56° against
+two-impulse V-bar hop bulges radially by exactly `Δy/4`, 187.5 m here, reaching 20.56° against
 a 10° corridor. That is geometry, independent of altitude and transfer time, not a tuning error.
 The CLI reports it and exits 1. A baseline that fails a constraint honestly is a legitimate
 baseline; Phase B multi-burn work is what fixes it.
@@ -106,7 +133,7 @@ Under 1000 dispersed runs (seed 42): keep-out-zone breach probability **0.214, W
 **Navigation error dominates delivery dispersion by orders of magnitude.** Terminal error is
 `−Φ` applied to the *estimation* error, so a 5 m delivery dispersion the filter can see costs
 6.4e-11 m. But at τ = π the coefficient `Φ_rv[1,1] = −3π/n = −8367 s` turns **1 mm/s of velocity
-knowledge error into 8.4 m of along-track miss** — 17 % of the margin between the arrival hold
+knowledge error into 8.4 m of along-track miss**, 17 % of the margin between the arrival hold
 point and the keep-out sphere. On this mission you buy safety with a better filter, not a better
 thruster.
 
@@ -116,11 +143,11 @@ thruster.
 graph TD
     subgraph apps["Applications"]
         TRAJ["rpo-traj<br/>trajectory design & validation"]
-        RL["rpo-rl<br/>safe RL — planned"]
-        INS["rpo-inspect<br/>inspection planner — planned"]
+        RL["rpo-rl<br/>safe RL, planned"]
+        INS["rpo-inspect<br/>inspection planner, planned"]
     end
 
-    subgraph core["rpo-core — shared, validated"]
+    subgraph core["rpo-core: shared, validated"]
         direction TB
         FR["frames · constants · elements"]
         PR["propagate · perturbations · finite_burn"]
@@ -130,7 +157,7 @@ graph TD
         RP["constraints · metrics · plotting · config · validation"]
     end
 
-    subgraph opt["Optional — never required"]
+    subgraph opt["Optional, never required"]
         GMAT["GMAT script + runbook<br/>unverified, never executed"]
         STK["STK / Astrogator<br/>not implemented"]
     end
@@ -155,23 +182,23 @@ reproducible without a licence.
 
 | Package | State |
 |---|---|
-| `rpo-core` | 26 modules — frames, propagation, relative motion, targeting, Lambert, perturbations, finite burns, constraints, uncertainty, metrics, validation |
+| `rpo-core` | 26 modules: frames, propagation, relative motion, targeting, Lambert, perturbations, finite burns, constraints, uncertainty, metrics, validation |
 | `rpo-traj` | Flagship 1 complete through Phase C: CLI, dispersed campaigns, baseline comparison |
 | `rpo-rl` | not started |
 | `rpo-inspect` | not started |
 
-Requirements: **38 MET / 4 PARTIAL / 12 OPEN** — see [docs/project1/srs.md](docs/project1/srs.md).
-1,663 fast tests in 40 s; `ruff`, `ruff format` and `mypy --strict` clean.
+Requirements: **38 MET / 4 PARTIAL / 12 OPEN**. See [docs/project1/srs.md](docs/project1/srs.md).
+1,664 fast tests (measured locally on a clean clone); `ruff`, `ruff format` and `mypy --strict` clean.
 
 ## What this project does not do
 
-- **No STK, Astrogator or PySTK code exists here** — not stubbed, not sketched. Requirements
+- **No STK, Astrogator or PySTK code exists here**: not stubbed, not sketched. Requirements
   F-6.1…F-6.4 are `[OPEN]`, not met. Writing code against an API that could not be executed
   would be fabrication.
 - **GMAT was never run.** The mission script and runbook are written and marked unverified; the
   comparison harness is tested against an analytic Kepler oracle instead.
 - **The inertial frame is GCRF-approximated.** Precession, nutation and polar motion are
-  neglected, costing ≈9.5 m/day in LEO — **1.1e+05 times larger than the integrator error**. Any
+  neglected, costing ≈9.5 m/day in LEO, **1.1e+05 times larger than the integrator error**. Any
   cross-tool disagreement beyond a few hours measures that, not the dynamics.
   See [docs/frames.md](docs/frames.md).
 - Constraint values are publicly documented, order-of-magnitude representative figures. They are
